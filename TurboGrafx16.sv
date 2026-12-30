@@ -209,7 +209,7 @@ wire         snac_active     = snac;
 // autodetect probe so it doesn't read the RPi's I2C master traffic as a ghost
 // Saturn signature. See the fork hazard notes.
 wire         mt32_primary_active = 1'b0;
-wire   [1:0] joy_type        = snac_active ? 2'd0 : joy_type_raw;
+wire   [1:0] joy_type        = (snac_active | com_ena) ? 2'd0 : joy_type_raw; // com_ena: COM Cable owns USER_IO (declared below)
 wire         joy_db9md_en    = (joy_type == 2'd2);
 wire         joy_db15_en     = (joy_type == 2'd3);
 wire         joy_any_en      = |joy_type;
@@ -315,7 +315,7 @@ video_freak video_freak
 // 0         1         2         3          4         5         6
 // 01234567890123456789012345678901 23456789012345678901234567890123
 // 0123456789ABCDEFGHIJKLMNOPQRSTUV 0123456789ABCDEFGHIJKLMNOPQRSTUV
-// XXXX XXXXXXXXXXXXXXXXXXXXXXXXXX  XXXXXXXXX
+// XXXX XXXXXXXX XXXXXXXXXXXXXXXXX  XXXXXXXXX XX
 
 `include "build_id.v"
 parameter CONF_STR = {
@@ -374,8 +374,8 @@ parameter CONF_STR = {
 	"P2O[125],UserIO Players, 1 Player,2 Players;",
 	// [MiSTer-DB9-Pro END]
 	"P2-;",
-	"P2OD,USER I/O,Off,SNAC;",
-	"H5P2OL,MB128,Disabled,Enabled;",
+	"P2oAB,USER I/O,Off,SNAC,COM Cable;",
+	"H5H7P2OL,MB128,Disabled,Enabled;",
 	"P2-;",
 	"D0P2RC,Format Backup RAM;",
 	"-;",
@@ -488,7 +488,7 @@ hps_io #(.CONF_STR(CONF_STR), .WIDE(1)) hps_io
 
 	.buttons(buttons),
 	.status(status),
-	.status_menumask({en216p, snac, 1'd1, use_sdr, ~use_sdr, ~gg_avail,~bk_ena}),
+	.status_menumask({com_ena, en216p, snac, 1'd1, use_sdr, ~use_sdr, ~gg_avail,~bk_ena}),
 	.forced_scandoubler(forced_scandoubler),
 
 	.sdram_sz(sdram_sz),
@@ -631,6 +631,7 @@ pce_top #(LITE) pce_top
 
 	.CD_DATA(!cd_dat_byte ? cd_dat[7:0] : cd_dat[15:8]),
 	.CD_DATA_WR(cd_data_wr),
+	.CD_DATA_BUSY(cd_data_download),
 	.CD_AUDIO_WR(cd_audio_wr),
 	.CD_SUBCD_WR(cd_subcode_wr),
 	.CD_DATA_END(cd_dat_req),
@@ -1254,7 +1255,7 @@ always @(posedge clk_sys) begin : input_block
 	end
 end
 
-wire snac = status[13];
+wire snac = (status[43:42] == 1);
 
 // Index Name    HDMI System
 // 0   = D+    = 2  = d1/right/2
@@ -1283,10 +1284,33 @@ always @(posedge clk_sys) begin
 end
 
 wire [1:0] joy_out;
-wire [3:0] joy_in = snac ? snac_dat : (mb128_ena & mb128_Active) ? mb128_Data : joy_latch;
 
-// [MiSTer-DB9 BEGIN] - SNAC USER_OUT strobes take priority; else joydb wrapper
-assign USER_OUT = snac ? {2'b11, snac_clr, 1'b1, snac_sel, 2'b11} : USER_OUT_DRIVE;
+// COM Cable (PC Engine GT link), wired straight through between two consoles
+wire       com_ena = (status[43:42] == 2);
+wire       com_sel, com_clr;
+wire       com_Active;
+wire [3:0] com_Data;
+
+COM_CABLE COM_CABLE
+(
+	.clk_sys(clk_sys),
+	.i_Enable(com_ena & ~(reset|cart_download)),
+
+	.i_Joy(joy_out),
+
+	.o_Active(com_Active),	// high if the lines are on the port instead of the joypad
+	.o_Data(com_Data),
+
+	.o_Sel(com_sel),
+	.o_Clr(com_clr),
+	.i_Sel(USER_IN[0]),
+	.i_Clr(USER_IN[3])
+);
+
+wire [3:0] joy_in = snac ? snac_dat : com_Active ? com_Data : (mb128_ena & ~com_ena & mb128_Active) ? mb128_Data : joy_latch;
+
+// [MiSTer-DB9 BEGIN] - SNAC/COM Cable USER_OUT strobes take priority; else joydb wrapper
+assign USER_OUT = snac ? {2'b11, snac_clr, 1'b1, snac_sel, 2'b11} : com_ena ? {3'b111, com_clr, 2'b11, com_sel} : USER_OUT_DRIVE;
 // [MiSTer-DB9 END]
 
 wire xe1_trg1;
@@ -1331,7 +1355,7 @@ MB128 MB128
 	.reset(reset|cart_download),
 	.clk_sys(clk_sys),
 
-	.i_Clk(mb128_ena & joy_out[1]),	// send only if MB128 enabled
+	.i_Clk(mb128_ena & ~com_ena & joy_out[1]),	// send only if MB128 enabled (link traffic uses the same lines)
 	.i_Data(joy_out[0]),
 	
    .o_Active(mb128_Active),	// high if MB128 asserts itself instead of joypad inputs
