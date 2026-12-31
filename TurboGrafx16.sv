@@ -60,6 +60,14 @@ module emu
 	output        HDMI_BLACKOUT,
 	output        HDMI_BOB_DEINT,
 
+	// [MiSTer-DB9 BEGIN] - DB9/SNAC8 support: hand-expanded port list (rejecting `include "sys/emu_ports.vh"), LFB inputs upstream added to emu_ports.vh
+	input   [5:0] LFB_FMT,
+	input  [31:0] LFB_BASE,
+	input  [11:0] LFB_WIDTH,
+	input  [11:0] LFB_HEIGHT,
+	input  [13:0] LFB_STRIDE,
+	// [MiSTer-DB9 END]
+
 `ifdef MISTER_FB
 	// Use framebuffer in DDRAM
 	// FB_FORMAT:
@@ -202,14 +210,14 @@ wire   [1:0] joy_type_raw    = status[127:126]; // 0=Off, 1=Saturn, 2=DB9MD, 3=D
 wire         joy_2p          = status[125];
 // SNAC cores: replace 1'b0 with the core's SNAC enable expression so SNAC
 // preempts the joydb wrapper on shared USER_IO pins. Default 1'b0 is no-op.
-wire         snac_active     = snac;
+wire         snac_active     = snac | com_ena; // com_ena: COM Cable owns USER_IO (declared below)
 // MT32-pi probe-suppression gate. Auto-detected from MT32 signals declared
 // elsewhere in this file (mt32_disable / mt32_use / mt32_on_primary). Hand-edit
 // if the heuristic missed your core's gate expression. Suppresses the OSD-open
 // autodetect probe so it doesn't read the RPi's I2C master traffic as a ghost
 // Saturn signature. See the fork hazard notes.
 wire         mt32_primary_active = 1'b0;
-wire   [1:0] joy_type        = (snac_active | com_ena) ? 2'd0 : joy_type_raw; // com_ena: COM Cable owns USER_IO (declared below)
+wire   [1:0] joy_type        = snac_active ? 2'd0 : joy_type_raw;
 wire         joy_db9md_en    = (joy_type == 2'd2);
 wire         joy_db15_en     = (joy_type == 2'd3);
 wire         joy_any_en      = |joy_type;
