@@ -40,6 +40,7 @@ entity cd is
 		
 		CD_DATA		: in std_logic_vector(7 downto 0);
 		CD_DATA_WR	: in std_logic;
+		CD_DATA_BUSY: in std_logic;
 		CD_AUDIO_WR	: in std_logic;
 		CD_SUBCD_WR	: in std_logic;
 		CD_DATA_END	: out std_logic;
@@ -282,8 +283,8 @@ begin
 							end if;
 						when x"05" =>
 							if CDDA_SAMPLE = '1' and CDDA_SAMPLE_OLD = '0' then
-								if CH_SEL /= '0' then
-									CDDA_VOL <= std_logic_vector(OUTL);
+								if CH_SEL = '0' then
+									CDDA_VOL <= std_logic_vector(OUTL);   -- CDDA_VOL is returned by a different process in *the same cycle*, so we assign the opposite of what documentation says
 								else
 									CDDA_VOL <= std_logic_vector(OUTR);
 								end if;
@@ -615,6 +616,7 @@ begin
 		
 		CD_DATA		=> CD_DATA,
 		CD_WR			=> CD_DATA_WR,
+		CD_DATA_BUSY => CD_DATA_BUSY,
 		CD_DATA_END	=> CD_DATA_END
 	);
 
